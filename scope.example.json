@@ -1,0 +1,5 @@
+{
+  "authorized_origins": [
+    "https://your-authorized-domain.example"
+  ]
+}
