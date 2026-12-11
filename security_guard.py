@@ -272,7 +272,141 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
 
 
-def main() -> int:
+def clear_screen() -> None:
+    """Clear the terminal before drawing a menu or selected screen."""
+    if os.name == "nt":
+        os.system("cls")
+    else:
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+
+
+def wait_for_enter(message: str = "Tekan Enter untuk kembali ke menu utama...") -> None:
+    try:
+        input(message)
+    except EOFError:
+        pass
+
+
+def print_banner() -> None:
+    print("╔══════════════════════════════════════════════╗")
+    print("║          SECURITY GUARD · BUG HUNTER         ║")
+    print("║       Authorized testing only · Scope lock   ║")
+    print("╚══════════════════════════════════════════════╝")
+
+
+def interactive_scan(scope_path: Path, do_sqli: bool) -> None:
+    print_banner()
+    try:
+        allowed = load_scope(scope_path)
+        print(f"Scope file: {scope_path}")
+        target = input("Target URL (contoh https://staging.example.org/path): ").strip()
+        target = validate_target(target, allowed)
+        if input("Apakah Anda memiliki izin tertulis untuk menguji target ini? [y/N]: ").strip().lower() not in ("y", "yes"):
+            print("Dibatalkan. Jangan menguji sistem tanpa izin tertulis.")
+            return
+        if do_sqli and input("Konfirmasi izin eksplisit untuk probe SQLi aktif? [y/N]: ").strip().lower() not in ("y", "yes"):
+            print("Pemeriksaan SQLi dibatalkan.")
+            return
+        print("\nMemulai pemeriksaan terbatas...")
+        result = scan(target, allowed, do_sqli)
+        path = save_report(result)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print(f"\nLaporan tersimpan: {path.relative_to(APP_DIR)}")
+    except (GuardError, OSError) as e:
+        print(f"Tidak dapat menjalankan scan: {e}")
+    except (EOFError, KeyboardInterrupt):
+        print("\nScan dibatalkan.")
+
+
+def launch_dashboard(scope_path: Path, allowed: set[str], host: str = "127.0.0.1", port: int = 8765) -> None:
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise GuardError("Dashboard hanya boleh bind ke loopback.")
+    if not 1 <= port <= 65535:
+        raise GuardError("Port tidak valid.")
+    DashboardHandler.allowed = allowed
+    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    print_banner()
+    print(f"Dashboard aktif: http://{host}:{port}")
+    print(f"Scope: {scope_path} ({len(allowed)} origin berizin)")
+    print("Tekan Ctrl+C untuk menghentikan dashboard.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nDashboard dihentikan.")
+    finally:
+        server.server_close()
+
+
+def show_usage(scope_path: Path) -> None:
+    print_banner()
+    print("PANDUAN CEPAT")
+    print("1. Salin scope.example.json menjadi scope.json.")
+    print("2. Isi authorized_origins hanya dengan origin yang Anda diizinkan uji.")
+    print("3. Pilih menu scan atau dashboard. Target di luar scope akan ditolak.")
+    print(f"\nLokasi scope aktif: {scope_path}")
+    print("\nMenu tersedia:")
+    print("  1. Web scanner + deteksi indikasi kebocoran data")
+    print("  2. SQLi signal check terbatas (izin aktif wajib)")
+    print("  3. Dashboard web lokal")
+    print("  4. Panduan penggunaan dan scope")
+
+
+def interactive_menu(scope_path: Path = DEFAULT_SCOPE) -> int:
+    """Interactive terminal UI used when the script is launched without subcommands."""
+    while True:
+        clear_screen()
+        print_banner()
+        print("MENU UTAMA")
+        print("  1) Web scanner + deteksi kebocoran data")
+        print("  2) SQLi signal check (terbatas, butuh izin eksplisit)")
+        print("  3) Buka dashboard lokal")
+        print("  4) Panduan penggunaan / scope")
+        print("  0) Keluar")
+        try:
+            choice = input("\nPilih menu [0-4]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nKeluar dari Security Guard.")
+            return 0
+
+        # Clear immediately after every selection so each screen is uncluttered.
+        clear_screen()
+        if choice == "0":
+            print("Security Guard ditutup.")
+            return 0
+        if choice in ("1", "2"):
+            interactive_scan(scope_path, do_sqli=(choice == "2"))
+            wait_for_enter()
+        elif choice == "3":
+            try:
+                allowed = load_scope(scope_path)
+                print_banner()
+                print(f"Scope aktif: {scope_path}")
+                if input("Pastikan semua origin di scope punya izin tertulis. Lanjutkan? [y/N]: ").strip().lower() not in ("y", "yes"):
+                    print("Dashboard tidak dijalankan.")
+                else:
+                    port_text = input("Port dashboard [8765]: ").strip()
+                    launch_dashboard(scope_path, allowed, port=int(port_text or "8765"))
+            except (GuardError, ValueError, OSError) as e:
+                print(f"Tidak dapat membuka dashboard: {e}")
+            except (EOFError, KeyboardInterrupt):
+                print("\nDashboard dibatalkan.")
+            wait_for_enter()
+        elif choice == "4":
+            show_usage(scope_path)
+            wait_for_enter()
+        else:
+            print("Pilihan tidak dikenal.")
+            wait_for_enter()
+
+
+def main(argv: list[str] | None = None) -> int:
+    # No-argument launch opens the interactive menu instead of argparse's missing-command error.
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        return interactive_menu()
+
     parser = argparse.ArgumentParser(description="Security Guard — scoped, low-impact web security checks")
     parser.add_argument("--scope", type=Path, default=DEFAULT_SCOPE, help=f"authorized origin list (default: {DEFAULT_SCOPE.name})")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -285,7 +419,7 @@ def main() -> int:
     pdash.add_argument("--authorized", action="store_true", help="acknowledge that scope file contains only authorized origins (required)")
     pdash.add_argument("--host", default="127.0.0.1", help="dashboard bind address; only loopback is supported")
     pdash.add_argument("--port", type=int, default=8765)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         allowed = load_scope(args.scope)
         if args.command == "scan":
@@ -300,19 +434,14 @@ def main() -> int:
         else:
             if not args.authorized:
                 raise GuardError("Required: --authorized (confirm all scope entries have written permission).")
-            if args.host not in ("127.0.0.1", "localhost", "::1"):
-                raise GuardError("Dashboard must bind to loopback only; remote access is disabled.")
-            if not 1 <= args.port <= 65535: raise GuardError("Invalid port.")
-            DashboardHandler.allowed = allowed
-            server = ThreadingHTTPServer((args.host, args.port), DashboardHandler)
-            print(f"Security Guard dashboard: http://{args.host}:{args.port}")
-            print(f"Scope: {args.scope} ({len(allowed)} authorized origin(s)); Ctrl+C to stop.")
-            try: server.serve_forever()
-            except KeyboardInterrupt: print("\nStopping dashboard.")
-            finally: server.server_close()
+            launch_dashboard(args.scope, allowed, args.host, args.port)
         return 0
     except GuardError as e:
-        print(f"Error: {e}", file=sys.stderr); return 2
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
 
 if __name__ == "__main__":
     raise SystemExit(main())

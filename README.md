@@ -51,7 +51,15 @@ Masukkan **origin saja**: skema, hostname, dan port opsional—tanpa path, query
 
 ## Linux
 
-Pastikan Python 3.9+ tersedia, kemudian jalankan:
+Pastikan Python 3.9+ tersedia. Untuk membuka menu interaktif (layar dibersihkan saat program mulai dan setiap kali berpindah menu), cukup jalankan:
+
+```sh
+python3 security_guard.py
+```
+
+Menu terminal menyediakan pemindaian web + indikasi kebocoran data, pemeriksaan sinyal SQLi terbatas, dashboard, dan panduan scope. Untuk berpindah kembali ke menu utama, tekan Enter saat diminta; pilih `0` untuk keluar. Pada peluncuran pertama, pilih panduan scope dan buat `scope.json` dari template sebelum memulai scan.
+
+Pemakaian langsung lewat subcommand juga tetap tersedia. Siapkan scope terlebih dahulu, lalu:
 
 ```sh
 python3 --version
