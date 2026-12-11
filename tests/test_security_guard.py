@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -37,8 +39,7 @@ class DataLeakTests(unittest.TestCase):
         exposed = "password = 'super-secret-value-123'"
         findings = sg.data_leak_checks(exposed)
         self.assertTrue(any("hard-coded credential" in f["title"].lower() for f in findings))
-        serialized = json.dumps(findings)
-        self.assertNotIn("super-secret-value-123", serialized)
+        self.assertNotIn("super-secret-value-123", json.dumps(findings))
 
     def test_ignores_common_placeholder(self):
         self.assertEqual(sg.data_leak_checks("api_key=your_api_key"), [])
@@ -65,6 +66,15 @@ class SqlSignalTests(unittest.TestCase):
     def test_no_query_params_skips_probe(self):
         findings = sg.sqli_checks("https://example.com/", "page")
         self.assertIn("skipped", findings[0]["title"].lower())
+
+
+class InteractiveMenuTests(unittest.TestCase):
+    def test_no_command_opens_menu_and_zero_exits(self):
+        with patch("builtins.input", side_effect=["0"]), patch.object(sg, "clear_screen") as clear:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = sg.main([])
+        self.assertEqual(result, 0)
+        self.assertEqual(clear.call_count, 2)  # before menu, then after selecting Exit
 
 
 if __name__ == "__main__":
