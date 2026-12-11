@@ -76,6 +76,23 @@ class InteractiveMenuTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(clear.call_count, 2)  # before menu, then after selecting Exit
 
+    def test_scope_wizard_saves_only_after_permission_acknowledgement(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "scope.json"
+            with patch("builtins.input", side_effect=["https://example.org, http://localhost:8000", "yes"]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    allowed = sg.configure_scope_interactive(path)
+            self.assertEqual(allowed, {"https://example.org", "http://localhost:8000"})
+            self.assertEqual(sg.load_scope(path), allowed)
+
+    def test_scope_wizard_rejects_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "scope.json"
+            with patch("builtins.input", side_effect=["https://example.org/admin"]):
+                with self.assertRaises(sg.GuardError):
+                    sg.configure_scope_interactive(path)
+            self.assertFalse(path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

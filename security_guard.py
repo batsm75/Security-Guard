@@ -295,10 +295,50 @@ def print_banner() -> None:
     print("╚══════════════════════════════════════════════╝")
 
 
+def configure_scope_interactive(scope_path: Path) -> set[str]:
+    """Create a local allowlist after an explicit authorization acknowledgement."""
+    print_banner()
+    print("SETUP SCOPE — daftarkan hanya origin yang secara tertulis boleh Anda uji.")
+    print("Contoh: https://staging.example.org, http://127.0.0.1:8000")
+    raw = input("Origin yang diizinkan (pisahkan dengan koma): ").strip()
+    origins: list[str] = []
+    for item in raw.split(","):
+        value = item.strip()
+        if not value:
+            continue
+        normalized = origin_of(value)
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            raise GuardError(f"Masukkan origin saja, tanpa path/query: {value}")
+        origins.append(normalized)
+    origins = sorted(set(origins))
+    if not origins:
+        raise GuardError("Scope tidak dibuat: masukkan setidaknya satu origin.")
+    print("\nOrigin yang akan disimpan:")
+    for origin in origins:
+        print(f"  - {origin}")
+    if input("Apakah Anda punya izin tertulis untuk semua origin ini? [y/N]: ").strip().lower() not in ("y", "yes"):
+        raise GuardError("Scope tidak disimpan karena izin tidak dikonfirmasi.")
+    scope_path.parent.mkdir(parents=True, exist_ok=True)
+    scope_path.write_text(json.dumps({"authorized_origins": origins}, indent=2) + "\n", encoding="utf-8")
+    print(f"Scope tersimpan: {scope_path}")
+    return set(origins)
+
+
+def get_interactive_scope(scope_path: Path) -> set[str]:
+    try:
+        return load_scope(scope_path)
+    except GuardError as initial_error:
+        print(f"Scope belum siap: {initial_error}")
+        if input("Atur scope sekarang? [y/N]: ").strip().lower() not in ("y", "yes"):
+            raise initial_error
+        return configure_scope_interactive(scope_path)
+
+
 def interactive_scan(scope_path: Path, do_sqli: bool) -> None:
     print_banner()
     try:
-        allowed = load_scope(scope_path)
+        allowed = get_interactive_scope(scope_path)
         print(f"Scope file: {scope_path}")
         target = input("Target URL (contoh https://staging.example.org/path): ").strip()
         target = validate_target(target, allowed)
@@ -341,15 +381,11 @@ def launch_dashboard(scope_path: Path, allowed: set[str], host: str = "127.0.0.1
 def show_usage(scope_path: Path) -> None:
     print_banner()
     print("PANDUAN CEPAT")
-    print("1. Salin scope.example.json menjadi scope.json.")
-    print("2. Isi authorized_origins hanya dengan origin yang Anda diizinkan uji.")
-    print("3. Pilih menu scan atau dashboard. Target di luar scope akan ditolak.")
+    print("- Jika scope belum ada, pilih menu 4 untuk membuatnya dengan wizard.")
+    print("- Daftarkan hanya origin yang tercantum dalam izin tertulis Anda.")
+    print("- Target di luar scope akan ditolak; dashboard bind lokal di port 8765.")
     print(f"\nLokasi scope aktif: {scope_path}")
-    print("\nMenu tersedia:")
-    print("  1. Web scanner + deteksi indikasi kebocoran data")
-    print("  2. SQLi signal check terbatas (izin aktif wajib)")
-    print("  3. Dashboard web lokal")
-    print("  4. Panduan penggunaan dan scope")
+    print("\nMenu: 1) Web + data leak  2) SQLi signal  3) Dashboard  4) Atur scope  5) Panduan  0) Keluar")
 
 
 def interactive_menu(scope_path: Path = DEFAULT_SCOPE) -> int:
@@ -358,13 +394,14 @@ def interactive_menu(scope_path: Path = DEFAULT_SCOPE) -> int:
         clear_screen()
         print_banner()
         print("MENU UTAMA")
-        print("  1) Web scanner + deteksi kebocoran data")
+        print("  1) Web scanner + deteksi indikasi kebocoran data")
         print("  2) SQLi signal check (terbatas, butuh izin eksplisit)")
         print("  3) Buka dashboard lokal")
-        print("  4) Panduan penggunaan / scope")
+        print("  4) Atur/buat scope yang diizinkan")
+        print("  5) Panduan penggunaan")
         print("  0) Keluar")
         try:
-            choice = input("\nPilih menu [0-4]: ").strip()
+            choice = input("\nPilih menu [0-5]: ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\nKeluar dari Security Guard.")
             return 0
@@ -379,7 +416,7 @@ def interactive_menu(scope_path: Path = DEFAULT_SCOPE) -> int:
             wait_for_enter()
         elif choice == "3":
             try:
-                allowed = load_scope(scope_path)
+                allowed = get_interactive_scope(scope_path)
                 print_banner()
                 print(f"Scope aktif: {scope_path}")
                 if input("Pastikan semua origin di scope punya izin tertulis. Lanjutkan? [y/N]: ").strip().lower() not in ("y", "yes"):
@@ -393,6 +430,14 @@ def interactive_menu(scope_path: Path = DEFAULT_SCOPE) -> int:
                 print("\nDashboard dibatalkan.")
             wait_for_enter()
         elif choice == "4":
+            try:
+                configure_scope_interactive(scope_path)
+            except (GuardError, ValueError, OSError) as e:
+                print(f"Scope tidak dapat disiapkan: {e}")
+            except (EOFError, KeyboardInterrupt):
+                print("\nSetup scope dibatalkan.")
+            wait_for_enter()
+        elif choice == "5":
             show_usage(scope_path)
             wait_for_enter()
         else:

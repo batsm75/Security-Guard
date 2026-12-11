@@ -57,7 +57,7 @@ Pastikan Python 3.9+ tersedia. Untuk membuka menu interaktif (layar dibersihkan 
 python3 security_guard.py
 ```
 
-Menu terminal menyediakan pemindaian web + indikasi kebocoran data, pemeriksaan sinyal SQLi terbatas, dashboard, dan panduan scope. Untuk berpindah kembali ke menu utama, tekan Enter saat diminta; pilih `0` untuk keluar. Pada peluncuran pertama, pilih panduan scope dan buat `scope.json` dari template sebelum memulai scan.
+Menu terminal menyediakan pemindaian web + indikasi kebocoran data, pemeriksaan sinyal SQLi terbatas, dashboard, wizard scope, dan panduan. Jika `scope.json` belum ada, pilih menu 4 atau pilih dashboard/scan lalu ikuti wizard untuk memasukkan origin berizin. Untuk berpindah kembali ke menu utama, tekan Enter saat diminta; pilih `0` untuk keluar.
 
 Pemakaian langsung lewat subcommand juga tetap tersedia. Siapkan scope terlebih dahulu, lalu:
 
