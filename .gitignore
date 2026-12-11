@@ -1,0 +1,5 @@
+# Local authorization scope and generated scan reports
+scope.json
+reports/
+__pycache__/
+*.py[cod]
